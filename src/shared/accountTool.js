@@ -17,13 +17,11 @@ const normalizeEmail = (value) => String(value ?? "").trim().toLowerCase();
 const SUPPORTED_COUNTRY_CODES = ["852", "886", "86", "82", "81", "61"];
 
 function buildBirthDate(year, month, day) {
-  let fullYear = Number(year);
+  if (String(year).length !== 4) return "";
+
+  const fullYear = Number(year);
   const mm = Number(month);
   const dd = Number(day);
-
-  if (String(year).length === 2) {
-    fullYear = fullYear >= 30 ? 1900 + fullYear : 2000 + fullYear;
-  }
 
   if (!Number.isInteger(fullYear) || !Number.isInteger(mm) || !Number.isInteger(dd)) return "";
   if (fullYear < 1900 || fullYear > 2100 || mm < 1 || mm > 12 || dd < 1 || dd > 31) return "";
@@ -56,11 +54,7 @@ function parseDelimitedBirthDate(first, second, third) {
     return buildBirthDate(third, first, second);
   }
 
-  return (
-    buildBirthDate(first, second, third) ||
-    buildBirthDate(third, first, second) ||
-    buildBirthDate(third, second, first)
-  );
+  return "";
 }
 
 function parseBirthDate(value) {
@@ -73,24 +67,7 @@ function parseBirthDate(value) {
   if (/^\d{8}$/.test(compact)) {
     const yearFirst = buildBirthDate(compact.slice(0, 4), compact.slice(4, 6), compact.slice(6, 8));
     if (yearFirst) return yearFirst;
-
-    const first = compact.slice(0, 2);
-    const second = compact.slice(2, 4);
-    const year = compact.slice(4, 8);
-    const a = Number(first);
-    const b = Number(second);
-    if (a > 12) return buildBirthDate(year, second, first) || compact;
-    if (b > 12) return buildBirthDate(year, first, second) || compact;
-    return buildBirthDate(year, first, second) || buildBirthDate(year, second, first) || compact;
-  }
-
-  if (/^\d{6}$/.test(compact)) {
-    return (
-      buildBirthDate(compact.slice(0, 2), compact.slice(2, 4), compact.slice(4, 6)) ||
-      buildBirthDate(compact.slice(4, 6), compact.slice(0, 2), compact.slice(2, 4)) ||
-      buildBirthDate(compact.slice(4, 6), compact.slice(2, 4), compact.slice(0, 2)) ||
-      compact
-    );
+    return compact;
   }
 
   const localized = compact
@@ -102,15 +79,6 @@ function parseBirthDate(value) {
   if (delimited) {
     const parsed = parseDelimitedBirthDate(delimited[1], delimited[2], delimited[3]);
     if (parsed) return parsed;
-  }
-
-  if (/^\d{5}$/.test(compact)) {
-    const excelEpochUTC = Date.UTC(1899, 11, 30);
-    const dateUTC = new Date(excelEpochUTC + parseInt(compact, 10) * 24 * 60 * 60 * 1000);
-    const year = dateUTC.getUTCFullYear();
-    if (year >= 1900 && year <= 2100) {
-      return `${year}${String(dateUTC.getUTCMonth() + 1).padStart(2, "0")}${String(dateUTC.getUTCDate()).padStart(2, "0")}`;
-    }
   }
 
   return compact;
@@ -276,7 +244,7 @@ function parseAccountBlock(lines, index) {
   const detailLines = lines.slice(2);
   const birthIndex = detailLines.findIndex((line) => isValidBirthDate(parseBirthDate(line)));
   if (birthIndex === -1) {
-    errors.push("生日格式应为YYYYMMDD或YYYY-MM-DD");
+    errors.push("生日格式应包含4位年份，例如YYYYMMDD或YYYY-MM-DD");
   } else {
     account.birthDate = parseBirthDate(detailLines[birthIndex]);
   }

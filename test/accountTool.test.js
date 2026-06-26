@@ -87,12 +87,23 @@ test("accepts common custom birth date formats and normalizes output", () => {
     ["2001年1月1日", "20010101"],
     ["2001년1월1일", "20010101"],
     ["01/01/2001", "20010101"],
-    ["1-1-01", "20010101"],
-    ["010101", "20010101"],
   ];
 
   for (const [input, expected] of cases) {
     assert.equal(parseBirthDate(input), expected, input);
+  }
+});
+
+test("rejects birth dates without an explicit four digit year", () => {
+  for (const input of ["001111", "010101", "1-1-01"]) {
+    const result = validateInputs({
+      noticeLink: "https://weverse.io/evan/notice/37046",
+      proxy: "hici",
+      rawText: `user@example.com\npassword!\nCHANG\nFLORA\n${input}\n+82 01076053765`,
+    });
+
+    assert.equal(result.valid, false, input);
+    assert.match(result.accounts[0].errors.join(";"), /生日格式应包含4位年份/, input);
   }
 });
 
