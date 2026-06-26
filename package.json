@@ -11,7 +11,7 @@
   },
   "build": {
     "appId": "com.weverse.tools.account-excel",
-    "productName": "Weverse账号Excel工具",
+    "productName": "Weverse账号工具",
     "directories": {
       "output": "release"
     },
@@ -28,7 +28,7 @@
           ]
         }
       ],
-      "artifactName": "Weverse账号Excel工具-${version}-portable.exe"
+      "artifactName": "Weverse账号工具.exe"
     }
   },
   "dependencies": {
