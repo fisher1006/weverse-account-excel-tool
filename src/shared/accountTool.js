@@ -1,0 +1,409 @@
+const XLSX = require("xlsx");
+
+const HEADERS = [
+  "email",
+  "password",
+  "lastname",
+  "firstname",
+  "phonecountrycode",
+  "phonenumber",
+  "birthDate",
+];
+
+const isBlank = (value) => !String(value ?? "").trim();
+
+const normalizeEmail = (value) => String(value ?? "").trim().toLowerCase();
+
+const SUPPORTED_COUNTRY_CODES = ["852", "886", "86", "82", "81", "61"];
+
+function buildBirthDate(year, month, day) {
+  let fullYear = Number(year);
+  const mm = Number(month);
+  const dd = Number(day);
+
+  if (String(year).length === 2) {
+    fullYear = fullYear >= 30 ? 1900 + fullYear : 2000 + fullYear;
+  }
+
+  if (!Number.isInteger(fullYear) || !Number.isInteger(mm) || !Number.isInteger(dd)) return "";
+  if (fullYear < 1900 || fullYear > 2100 || mm < 1 || mm > 12 || dd < 1 || dd > 31) return "";
+
+  const dateUTC = new Date(Date.UTC(fullYear, mm - 1, dd));
+  if (
+    dateUTC.getUTCFullYear() !== fullYear ||
+    dateUTC.getUTCMonth() !== mm - 1 ||
+    dateUTC.getUTCDate() !== dd
+  ) {
+    return "";
+  }
+
+  return `${fullYear}${String(mm).padStart(2, "0")}${String(dd).padStart(2, "0")}`;
+}
+
+function parseDelimitedBirthDate(first, second, third) {
+  const firstText = String(first);
+  const thirdText = String(third);
+
+  if (firstText.length === 4) {
+    return buildBirthDate(first, second, third);
+  }
+
+  if (thirdText.length === 4) {
+    const a = Number(first);
+    const b = Number(second);
+    if (a > 12) return buildBirthDate(third, second, first);
+    if (b > 12) return buildBirthDate(third, first, second);
+    return buildBirthDate(third, first, second);
+  }
+
+  return (
+    buildBirthDate(first, second, third) ||
+    buildBirthDate(third, first, second) ||
+    buildBirthDate(third, second, first)
+  );
+}
+
+function parseBirthDate(value) {
+  if (value === null || value === undefined) return "";
+
+  const strValue = String(value).trim();
+  const compact = strValue.replace(/\s+/g, "");
+  if (!compact) return "";
+
+  if (/^\d{8}$/.test(compact)) {
+    const yearFirst = buildBirthDate(compact.slice(0, 4), compact.slice(4, 6), compact.slice(6, 8));
+    if (yearFirst) return yearFirst;
+
+    const first = compact.slice(0, 2);
+    const second = compact.slice(2, 4);
+    const year = compact.slice(4, 8);
+    const a = Number(first);
+    const b = Number(second);
+    if (a > 12) return buildBirthDate(year, second, first) || compact;
+    if (b > 12) return buildBirthDate(year, first, second) || compact;
+    return buildBirthDate(year, first, second) || buildBirthDate(year, second, first) || compact;
+  }
+
+  if (/^\d{6}$/.test(compact)) {
+    return (
+      buildBirthDate(compact.slice(0, 2), compact.slice(2, 4), compact.slice(4, 6)) ||
+      buildBirthDate(compact.slice(4, 6), compact.slice(0, 2), compact.slice(2, 4)) ||
+      buildBirthDate(compact.slice(4, 6), compact.slice(2, 4), compact.slice(0, 2)) ||
+      compact
+    );
+  }
+
+  const localized = compact
+    .replace(/[年月]/g, "-")
+    .replace(/[日号]/g, "")
+    .replace(/[년월]/g, "-")
+    .replace(/일/g, "");
+  const delimited = localized.match(/^(\d{1,4})[./-](\d{1,2})[./-](\d{1,4})$/);
+  if (delimited) {
+    const parsed = parseDelimitedBirthDate(delimited[1], delimited[2], delimited[3]);
+    if (parsed) return parsed;
+  }
+
+  if (/^\d{5}$/.test(compact)) {
+    const excelEpochUTC = Date.UTC(1899, 11, 30);
+    const dateUTC = new Date(excelEpochUTC + parseInt(compact, 10) * 24 * 60 * 60 * 1000);
+    const year = dateUTC.getUTCFullYear();
+    if (year >= 1900 && year <= 2100) {
+      return `${year}${String(dateUTC.getUTCMonth() + 1).padStart(2, "0")}${String(dateUTC.getUTCDate()).padStart(2, "0")}`;
+    }
+  }
+
+  return compact;
+}
+
+function isValidBirthDate(value) {
+  return /^(\d{8}|\d{4}-\d{2}-\d{2})$/.test(String(value ?? "").trim());
+}
+
+function splitBlocks(rawText) {
+  return String(rawText ?? "")
+    .split(/\r?\n\s*\r?\n/g)
+    .map((block) => block.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))
+    .filter((lines) => lines.length > 0);
+}
+
+function splitFullName(fullName) {
+  const name = String(fullName ?? "").trim();
+  if (!name) return { lastName: "", firstName: "" };
+
+  const parts = name.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return { lastName: parts[0], firstName: parts.slice(1).join(" ") };
+  }
+
+  const chars = Array.from(name);
+  if (chars.length >= 2) {
+    return { lastName: chars[0], firstName: chars.slice(1).join("") };
+  }
+
+  return { lastName: name, firstName: "" };
+}
+
+function parsePhone(rawPhone) {
+  const original = String(rawPhone ?? "").trim();
+  const result = {
+    phoneCountryCode: "",
+    phoneNumber: "",
+    errors: [],
+  };
+
+  if (!original) {
+    result.errors.push("手机号码不能为空");
+    return result;
+  }
+
+  let country = "";
+  let phone = "";
+  const normalized = original.replace(/[()\-]/g, " ").replace(/\s+/g, " ").trim();
+
+  const compactRaw = normalized.replace(/\s+/g, "");
+  const hasExplicitPlus = compactRaw.startsWith("+");
+  const digitsOnly = normalized.replace(/\D/g, "");
+
+  const matchedCountry = SUPPORTED_COUNTRY_CODES.find((code) => digitsOnly.startsWith(code) && digitsOnly.length > code.length + 3);
+
+  if (hasExplicitPlus && matchedCountry) {
+    country = matchedCountry;
+    phone = digitsOnly.slice(matchedCountry.length);
+  } else if (hasExplicitPlus) {
+    const rawCountry = digitsOnly.slice(0, 3);
+    country = rawCountry;
+    phone = digitsOnly.slice(rawCountry.length);
+  } else if (matchedCountry && !digitsOnly.startsWith("0")) {
+    country = matchedCountry;
+    phone = digitsOnly.slice(matchedCountry.length);
+  } else {
+    country = "82";
+    phone = digitsOnly;
+  }
+
+  if (country === "82" && /^10/.test(phone)) {
+    phone = `0${phone}`;
+  }
+
+  result.phoneCountryCode = country;
+  result.phoneNumber = phone;
+
+  if (!SUPPORTED_COUNTRY_CODES.includes(country)) {
+    result.errors.push(`国家码只支持 ${SUPPORTED_COUNTRY_CODES.join("、")}`);
+  }
+
+  if (!/^\d+$/.test(phone) || phone.length < 7) {
+    result.errors.push("手机号码必须是纯数字，至少7位");
+  }
+
+  if (country === "82" && !phone.startsWith("010")) {
+    result.errors.push("韩国手机号必须以010开头");
+  }
+
+  return result;
+}
+
+function parseNoticeLink(link) {
+  const value = String(link ?? "").trim();
+  const match = value.match(/weverse\.io\/([^/?#]+)\/notice\/(\d+)/i);
+  if (!match) {
+    return { artist: "", noticeId: "", errors: ["公告链接格式应类似 https://weverse.io/evan/notice/37046"] };
+  }
+
+  return {
+    artist: match[1],
+    noticeId: match[2],
+    errors: [],
+  };
+}
+
+function sanitizeFilenamePart(value) {
+  return String(value ?? "")
+    .trim()
+    .replace(/[\\/:*?"<>|]+/g, "-")
+    .replace(/\s+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function buildOutputFilename(noticeLink, proxy) {
+  const notice = parseNoticeLink(noticeLink);
+  const proxyPart = sanitizeFilenamePart(proxy);
+  const errors = [...notice.errors];
+
+  if (!proxyPart) {
+    errors.push("代理不能为空");
+  }
+
+  if (errors.length > 0) {
+    return { filename: "", errors, ...notice };
+  }
+
+  return {
+    filename: `${sanitizeFilenamePart(notice.artist)}-${notice.noticeId}-${proxyPart}.xlsx`,
+    errors: [],
+    ...notice,
+  };
+}
+
+function parseAccountBlock(lines, index) {
+  const errors = [];
+  const account = {
+    id: `account-${index}`,
+    sourceLineCount: lines.length,
+    email: normalizeEmail(lines[0]),
+    password: String(lines[1] ?? "").trim(),
+    lastName: "",
+    firstName: "",
+    phoneCountryCode: "",
+    phoneNumber: "",
+    birthDate: "",
+    errors,
+  };
+
+  if (lines.length < 5) {
+    errors.push("每个账号至少需要5行：邮箱、密码、姓名、生日、电话");
+  }
+
+  if (isBlank(account.email)) {
+    errors.push("邮箱不能为空");
+  }
+
+  if (isBlank(account.password)) {
+    errors.push("密码不能为空");
+  }
+
+  const detailLines = lines.slice(2);
+  const birthIndex = detailLines.findIndex((line) => isValidBirthDate(parseBirthDate(line)));
+  if (birthIndex === -1) {
+    errors.push("生日格式应为YYYYMMDD或YYYY-MM-DD");
+  } else {
+    account.birthDate = parseBirthDate(detailLines[birthIndex]);
+  }
+
+  if (birthIndex !== -1) {
+    const nameLines = detailLines.slice(0, birthIndex).filter(Boolean);
+    const phoneRaw = detailLines.slice(birthIndex + 1).join(" ").trim();
+
+    if (nameLines.length >= 2) {
+      account.lastName = nameLines[0].trim();
+      account.firstName = nameLines.slice(1).join(" ").trim();
+    } else if (nameLines.length === 1) {
+      const split = splitFullName(nameLines[0]);
+      account.lastName = split.lastName;
+      account.firstName = split.firstName;
+    } else {
+      errors.push("姓名不能为空");
+    }
+
+    const phone = parsePhone(phoneRaw);
+    account.phoneCountryCode = phone.phoneCountryCode;
+    account.phoneNumber = phone.phoneNumber;
+    errors.push(...phone.errors);
+  }
+
+  if (isBlank(account.lastName) || isBlank(account.firstName)) {
+    errors.push("姓名不能为空");
+  }
+
+  return account;
+}
+
+function dedupeAccounts(accounts) {
+  const seenEmails = new Map();
+  accounts.forEach((account) => {
+    if (!account.email) return;
+    if (seenEmails.has(account.email)) {
+      account.errors.push("邮箱重复（在本批次中出现多次）");
+      const first = seenEmails.get(account.email);
+      if (!first.errors.includes("邮箱重复（在本批次中出现多次）")) {
+        first.errors.push("邮箱重复（在本批次中出现多次）");
+      }
+    } else {
+      seenEmails.set(account.email, account);
+    }
+  });
+  return accounts;
+}
+
+function parseAccounts(rawText) {
+  return dedupeAccounts(splitBlocks(rawText).map(parseAccountBlock));
+}
+
+function validateInputs({ noticeLink, proxy, rawText }) {
+  const filenameInfo = buildOutputFilename(noticeLink, proxy);
+  const accounts = parseAccounts(rawText);
+  const errors = [...filenameInfo.errors];
+
+  if (accounts.length === 0) {
+    errors.push("账号输入框不能为空");
+  }
+
+  const invalidCount = accounts.filter((account) => account.errors.length > 0).length;
+  if (invalidCount > 0) {
+    errors.push(`${invalidCount}个账号存在问题，请先修正标红内容`);
+  }
+
+  return {
+    filenameInfo,
+    accounts,
+    errors,
+    valid: errors.length === 0,
+  };
+}
+
+function accountToRow(account) {
+  return {
+    email: account.email,
+    password: account.password,
+    lastname: account.lastName,
+    firstname: account.firstName,
+    phonecountrycode: Number(account.phoneCountryCode),
+    phonenumber: account.phoneNumber,
+    birthDate: Number(account.birthDate),
+  };
+}
+
+function buildWorkbook(accounts) {
+  const rows = accounts.map(accountToRow);
+  const worksheet = XLSX.utils.json_to_sheet(rows, { header: HEADERS });
+  worksheet["!cols"] = [
+    { wch: 22 },
+    { wch: 16 },
+    { wch: 14 },
+    { wch: 18 },
+    { wch: 18 },
+    { wch: 16 },
+    { wch: 14 },
+  ];
+
+  for (let rowIndex = 2; rowIndex <= rows.length + 1; rowIndex += 1) {
+    const phoneCell = worksheet[`F${rowIndex}`];
+    if (phoneCell) {
+      phoneCell.t = "s";
+      phoneCell.v = String(phoneCell.v ?? "");
+      phoneCell.z = "@";
+    }
+  }
+
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, "Sheet3");
+  return workbook;
+}
+
+function writeWorkbook(filePath, accounts) {
+  const workbook = buildWorkbook(accounts);
+  XLSX.writeFile(workbook, filePath, { bookType: "xlsx" });
+}
+
+module.exports = {
+  HEADERS,
+  parseBirthDate,
+  parsePhone,
+  parseNoticeLink,
+  buildOutputFilename,
+  parseAccounts,
+  validateInputs,
+  buildWorkbook,
+  writeWorkbook,
+};

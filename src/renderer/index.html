@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Weverse账号Excel工具</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <section class="toolbar">
+        <div class="field proxy-field">
+          <label for="proxy">代理</label>
+          <input id="proxy" type="text" placeholder="你的账号昵称" />
+        </div>
+        <div class="field notice-field">
+          <label for="noticeLink">公告链接</label>
+          <input id="noticeLink" type="text" placeholder="https://weverse.io/artist/notice/12345" />
+        </div>
+      </section>
+
+      <section class="filename-row">
+        <div>
+          <span class="muted">生成文件名</span>
+          <strong id="filename">-</strong>
+        </div>
+        <div class="actions">
+          <button id="previewBtn" type="button">解析预览</button>
+          <button id="exportBtn" type="button" class="primary" disabled>确认生成 Excel</button>
+        </div>
+      </section>
+
+      <section class="workbench">
+        <div class="input-panel">
+          <div class="panel-title">
+            <h2>账号输入</h2>
+            <span id="inputStats">0 行</span>
+          </div>
+          <textarea id="accountText" spellcheck="false" placeholder="user001@example.com&#10;password123!&#10;김&#10;민지&#10;20010101&#10;+82 01012345678&#10;&#10;user002@example.com&#10;password456!&#10;李小明&#10;1999/02/03&#10;+86 13800138000"></textarea>
+        </div>
+
+        <div class="preview-panel">
+          <div class="panel-title">
+            <h2>预览检查</h2>
+            <span id="previewStats">未解析</span>
+          </div>
+          <div id="message" class="message hidden"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>email</th>
+                  <th>password</th>
+                  <th>lastname</th>
+                  <th>firstname</th>
+                  <th>phonecountrycode</th>
+                  <th>phonenumber</th>
+                  <th>birthDate</th>
+                  <th>问题</th>
+                </tr>
+              </thead>
+              <tbody id="previewBody">
+                <tr>
+                  <td colspan="9" class="empty">输入账号后点击解析预览</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script src="./renderer.js"></script>
+  </body>
+</html>

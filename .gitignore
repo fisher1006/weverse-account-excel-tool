@@ -1,0 +1,8 @@
+node_modules/
+release/
+*.xlsx
+*.xls
+*.csv
+.DS_Store
+npm-debug.log*
+/.env

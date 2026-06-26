@@ -1,0 +1,41 @@
+{
+  "name": "weverse-account-excel-tool",
+  "version": "1.0.0",
+  "description": "Weverse account Excel generator desktop tool",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "pack:win": "electron-builder --win portable --x64",
+    "pack:win:dir": "electron-builder --win dir --x64"
+  },
+  "build": {
+    "appId": "com.weverse.tools.account-excel",
+    "productName": "Weverse账号Excel工具",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Weverse账号Excel工具-${version}-portable.exe"
+    }
+  },
+  "dependencies": {
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  }
+}
