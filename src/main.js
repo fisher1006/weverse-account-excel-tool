@@ -1,6 +1,7 @@
 const path = require("path");
 const { app, BrowserWindow, ipcMain } = require("electron");
 const {
+  parseWorkbookBuffer,
   validateInputs,
   writeWorkbook,
 } = require("./shared/accountTool");
@@ -31,6 +32,22 @@ function createWindow() {
 
 app.whenReady().then(() => {
   ipcMain.handle("preview", (_event, payload) => validateInputs(payload));
+
+  ipcMain.handle("parseExcelFile", (_event, payload) => {
+    try {
+      const buffer = Buffer.from(payload.buffer);
+      const accounts = parseWorkbookBuffer(buffer, payload.filename || "Excel");
+      return {
+        ok: true,
+        accounts,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error.message || "Excel解析失败",
+      };
+    }
+  });
 
   ipcMain.handle("exportExcel", (_event, payload) => {
     const result = validateInputs(payload);

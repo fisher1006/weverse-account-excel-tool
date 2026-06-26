@@ -132,6 +132,44 @@ button:disabled {
   opacity: 0.48;
 }
 
+button.small,
+.file-button {
+  height: 32px;
+  border: 1px solid #c8d2df;
+  border-radius: 8px;
+  padding: 0 10px;
+  background: #ffffff;
+  color: #18202f;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+}
+
+.import-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.import-box input[type="file"] {
+  display: none;
+}
+
+.import-box span,
+.file-list {
+  color: #6d7786;
+  font-size: 12px;
+}
+
+.file-list {
+  min-height: 18px;
+  margin-bottom: 8px;
+  line-height: 1.5;
+}
+
 .workbench {
   display: grid;
   grid-template-columns: minmax(360px, 0.92fr) minmax(560px, 1.35fr);

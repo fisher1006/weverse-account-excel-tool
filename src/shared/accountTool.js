@@ -112,7 +112,7 @@ function splitFullName(fullName) {
   return { lastName: name, firstName: "" };
 }
 
-function parsePhone(rawPhone) {
+function parsePhone(rawPhone, defaultCountry = "82") {
   const original = String(rawPhone ?? "").trim();
   const result = {
     phoneCountryCode: "",
@@ -146,7 +146,7 @@ function parsePhone(rawPhone) {
     country = matchedCountry;
     phone = digitsOnly.slice(matchedCountry.length);
   } else {
-    country = "82";
+    country = defaultCountry;
     phone = digitsOnly;
   }
 
@@ -170,6 +170,44 @@ function parsePhone(rawPhone) {
   }
 
   return result;
+}
+
+function createAccountFromFields(fields, index, source = "手动输入") {
+  const phone = parsePhone(
+    fields.phoneCountryCode ? `${fields.phoneCountryCode} ${fields.phoneNumber}` : fields.phoneNumber,
+  );
+  const birthDate = parseBirthDate(fields.birthDate);
+  const account = {
+    id: `account-${index}`,
+    source,
+    email: normalizeEmail(fields.email),
+    password: String(fields.password ?? "").trim(),
+    lastName: String(fields.lastName ?? "").trim(),
+    firstName: String(fields.firstName ?? "").trim(),
+    phoneCountryCode: phone.phoneCountryCode,
+    phoneNumber: phone.phoneNumber,
+    birthDate: isValidBirthDate(birthDate) ? birthDate : String(birthDate ?? "").trim(),
+    errors: [],
+  };
+
+  if (isBlank(account.email)) {
+    account.errors.push("邮箱不能为空");
+  }
+
+  if (isBlank(account.password)) {
+    account.errors.push("密码不能为空");
+  }
+
+  if (isBlank(account.lastName) || isBlank(account.firstName)) {
+    account.errors.push("姓名不能为空");
+  }
+
+  if (!isValidBirthDate(account.birthDate)) {
+    account.errors.push("生日格式应包含4位年份，例如YYYYMMDD或YYYY-MM-DD");
+  }
+
+  account.errors.push(...phone.errors);
+  return account;
 }
 
 function parseNoticeLink(link) {
@@ -277,6 +315,139 @@ function parseAccountBlock(lines, index) {
   return account;
 }
 
+function compactRow(row) {
+  const values = row.map((value) => String(value ?? "").trim());
+  while (values.length > 0 && !values[values.length - 1]) {
+    values.pop();
+  }
+  return values;
+}
+
+function isEmptyRow(row) {
+  return compactRow(row).every((value) => !value);
+}
+
+function normalizeHeaderName(value) {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "");
+}
+
+function getHeaderKey(value) {
+  const name = normalizeHeaderName(value);
+  const aliases = {
+    email: "email",
+    account: "email",
+    邮箱: "email",
+    账号: "email",
+    password: "password",
+    pass: "password",
+    密码: "password",
+    lastname: "lastName",
+    surname: "lastName",
+    familyname: "lastName",
+    last: "lastName",
+    姓: "lastName",
+    firstname: "firstName",
+    givenname: "firstName",
+    first: "firstName",
+    名: "firstName",
+    名字: "firstName",
+    birthdate: "birthDate",
+    birthday: "birthDate",
+    dob: "birthDate",
+    生日: "birthDate",
+    出生日期: "birthDate",
+    phonecountrycode: "phoneCountryCode",
+    countrycode: "phoneCountryCode",
+    国家码: "phoneCountryCode",
+    区号: "phoneCountryCode",
+    phonenumber: "phoneNumber",
+    phone: "phoneNumber",
+    mobile: "phoneNumber",
+    电话: "phoneNumber",
+    手机: "phoneNumber",
+    手机号: "phoneNumber",
+  };
+  return aliases[name] || "";
+}
+
+function rowLooksLikeHeader(row) {
+  const keys = compactRow(row).map(getHeaderKey).filter(Boolean);
+  return keys.includes("email") && keys.includes("password");
+}
+
+function parseExcelRows(rows, source = "Excel") {
+  const dataRows = rows.filter((row) => !isEmptyRow(row));
+  if (dataRows.length === 0) return [];
+
+  if (rowLooksLikeHeader(dataRows[0])) {
+    const headerKeys = compactRow(dataRows[0]).map(getHeaderKey);
+    return dataRows.slice(1).map((row, index) => {
+      const values = compactRow(row);
+      const fields = {};
+      headerKeys.forEach((key, columnIndex) => {
+        if (key && fields[key] === undefined) {
+          fields[key] = values[columnIndex] ?? "";
+        }
+      });
+      return createAccountFromFields(fields, index, source);
+    });
+  }
+
+  return dataRows.map((row, index) => {
+    const values = compactRow(row);
+    if (values.length >= 7) {
+      return createAccountFromFields({
+        email: values[0],
+        password: values[1],
+        lastName: values[2],
+        firstName: values[3],
+        phoneCountryCode: values[4],
+        phoneNumber: values[5],
+        birthDate: values[6],
+      }, index, source);
+    }
+
+    if (values.length >= 6) {
+      return createAccountFromFields({
+        email: values[0],
+        password: values[1],
+        lastName: values[2],
+        firstName: values[3],
+        birthDate: values[4],
+        phoneNumber: values[5],
+      }, index, source);
+    }
+
+    if (values.length >= 5) {
+      const split = splitFullName(values[2]);
+      return createAccountFromFields({
+        email: values[0],
+        password: values[1],
+        lastName: split.lastName,
+        firstName: split.firstName,
+        birthDate: values[3],
+        phoneNumber: values[4],
+      }, index, source);
+    }
+
+    const account = createAccountFromFields({}, index, source);
+    account.errors.push("Excel每行至少需要5列：邮箱、密码、姓名、生日、电话");
+    return account;
+  });
+}
+
+function parseWorkbookBuffer(buffer, filename = "Excel") {
+  const workbook = XLSX.read(buffer, { type: "buffer", cellDates: false });
+  return workbook.SheetNames.flatMap((sheetName) => {
+    const worksheet = workbook.Sheets[sheetName];
+    const rows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "", raw: false });
+    return parseExcelRows(rows, `${filename}:${sheetName}`);
+  });
+}
+
 function dedupeAccounts(accounts) {
   const seenEmails = new Map();
   accounts.forEach((account) => {
@@ -294,17 +465,27 @@ function dedupeAccounts(accounts) {
   return accounts;
 }
 
-function parseAccounts(rawText) {
-  return dedupeAccounts(splitBlocks(rawText).map(parseAccountBlock));
+function parseAccounts(rawText, importedAccounts = []) {
+  const manualAccounts = splitBlocks(rawText).map((lines, index) => parseAccountBlock(lines, index));
+  const normalizedImported = (importedAccounts || []).map((account, index) => ({
+    ...account,
+    id: `imported-${index}`,
+    source: account.source || "Excel",
+    errors: Array.isArray(account.errors) ? [...account.errors] : [],
+  }));
+  return dedupeAccounts([...manualAccounts, ...normalizedImported].map((account, index) => ({
+    ...account,
+    id: `account-${index}`,
+  })));
 }
 
-function validateInputs({ noticeLink, proxy, rawText }) {
+function validateInputs({ noticeLink, proxy, rawText, importedAccounts }) {
   const filenameInfo = buildOutputFilename(noticeLink, proxy);
-  const accounts = parseAccounts(rawText);
+  const accounts = parseAccounts(rawText, importedAccounts);
   const errors = [...filenameInfo.errors];
 
   if (accounts.length === 0) {
-    errors.push("账号输入框不能为空");
+    errors.push("请手动输入账号或导入Excel");
   }
 
   const invalidCount = accounts.filter((account) => account.errors.length > 0).length;
@@ -368,6 +549,8 @@ module.exports = {
   HEADERS,
   parseBirthDate,
   parsePhone,
+  parseExcelRows,
+  parseWorkbookBuffer,
   parseNoticeLink,
   buildOutputFilename,
   parseAccounts,

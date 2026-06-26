@@ -1,6 +1,10 @@
 const noticeLinkInput = document.getElementById("noticeLink");
 const proxyInput = document.getElementById("proxy");
 const accountTextInput = document.getElementById("accountText");
+const excelInput = document.getElementById("excelInput");
+const clearExcelBtn = document.getElementById("clearExcelBtn");
+const excelStatsEl = document.getElementById("excelStats");
+const excelFilesEl = document.getElementById("excelFiles");
 const filenameEl = document.getElementById("filename");
 const inputStatsEl = document.getElementById("inputStats");
 const previewStatsEl = document.getElementById("previewStats");
@@ -10,12 +14,15 @@ const previewBtn = document.getElementById("previewBtn");
 const exportBtn = document.getElementById("exportBtn");
 
 let lastPreview = null;
+let importedAccounts = [];
+let importedFiles = [];
 
 function getPayload() {
   return {
     noticeLink: noticeLinkInput.value,
     proxy: proxyInput.value,
     rawText: accountTextInput.value,
+    importedAccounts,
   };
 }
 
@@ -43,6 +50,14 @@ function updateInputStats() {
   inputStatsEl.textContent = `${lines} 行`;
 }
 
+function updateExcelStats() {
+  clearExcelBtn.disabled = importedFiles.length === 0;
+  excelStatsEl.textContent = importedFiles.length === 0
+    ? "未导入 Excel"
+    : `${importedFiles.length} 个文件，${importedAccounts.length} 个账号`;
+  excelFilesEl.textContent = importedFiles.join("、");
+}
+
 function renderPreview(result) {
   lastPreview = result;
   filenameEl.textContent = result.filenameInfo.filename || "-";
@@ -59,7 +74,7 @@ function renderPreview(result) {
   }
 
   if (accounts.length === 0) {
-    previewBodyEl.innerHTML = '<tr><td colspan="9" class="empty">没有识别到账号</td></tr>';
+    previewBodyEl.innerHTML = '<tr><td colspan="10" class="empty">没有识别到账号</td></tr>';
     return;
   }
 
@@ -70,6 +85,7 @@ function renderPreview(result) {
     return `
       <tr class="${invalidClass}">
         <td>${index + 1}</td>
+        <td>${escapeHtml(account.source || "手动输入")}</td>
         <td${cellClass(account.email)}>${escapeHtml(account.email || "空值")}</td>
         <td${cellClass(account.password)}>${escapeHtml(account.password || "空值")}</td>
         <td${cellClass(account.lastName)}>${escapeHtml(account.lastName || "空值")}</td>
@@ -81,6 +97,40 @@ function renderPreview(result) {
       </tr>
     `;
   }).join("");
+}
+
+async function importExcelFiles() {
+  const files = Array.from(excelInput.files || []);
+  if (files.length === 0) return;
+
+  setMessage("", "");
+  excelStatsEl.textContent = "解析中...";
+  try {
+    for (const file of files) {
+      const buffer = await file.arrayBuffer();
+      const result = await window.weverseTool.parseExcelFile({
+        filename: file.name,
+        buffer: new Uint8Array(buffer),
+      });
+      if (!result.ok) {
+        setMessage("error", `${file.name}: ${result.error}`);
+        continue;
+      }
+      importedAccounts = importedAccounts.concat(result.accounts || []);
+      importedFiles.push(file.name);
+    }
+    updateExcelStats();
+    exportBtn.disabled = true;
+  } finally {
+    excelInput.value = "";
+  }
+}
+
+function clearExcelImports() {
+  importedAccounts = [];
+  importedFiles = [];
+  updateExcelStats();
+  exportBtn.disabled = true;
 }
 
 async function preview() {
@@ -112,6 +162,7 @@ function scheduleFilenamePreview() {
     noticeLink: noticeLinkInput.value,
     proxy: proxyInput.value,
     rawText: "",
+    importedAccounts,
   }).then((result) => {
     filenameEl.textContent = result.filenameInfo.filename || "-";
   });
@@ -123,7 +174,10 @@ accountTextInput.addEventListener("input", () => {
   updateInputStats();
   exportBtn.disabled = true;
 });
+excelInput.addEventListener("change", importExcelFiles);
+clearExcelBtn.addEventListener("click", clearExcelImports);
 previewBtn.addEventListener("click", preview);
 exportBtn.addEventListener("click", exportExcel);
 
 updateInputStats();
+updateExcelStats();

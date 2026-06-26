@@ -7,6 +7,7 @@ const XLSX = require("xlsx");
 const {
   buildOutputFilename,
   parseBirthDate,
+  parseExcelRows,
   parsePhone,
   validateInputs,
   writeWorkbook,
@@ -143,6 +144,64 @@ test("supports known phone country codes and normalizes Korean local numbers", (
     phoneNumber: "412345678",
     errors: [],
   });
+});
+
+test("parses six-column excel rows without headers", () => {
+  const accounts = parseExcelRows([
+    ["mhy742@example.com", "qwer1234**", "문", "효영", 19891229, "+82 01066266048"],
+    ["cn@example.com", "pass123!", "李", "小明", "1999/2/3", "+86 13800138000"],
+  ], "sample.xlsx:Sheet3");
+
+  assert.deepEqual(accounts.map((account) => ({
+    source: account.source,
+    email: account.email,
+    password: account.password,
+    lastName: account.lastName,
+    firstName: account.firstName,
+    phoneCountryCode: account.phoneCountryCode,
+    phoneNumber: account.phoneNumber,
+    birthDate: account.birthDate,
+    errors: account.errors,
+  })), [
+    {
+      source: "sample.xlsx:Sheet3",
+      email: "mhy742@example.com",
+      password: "qwer1234**",
+      lastName: "문",
+      firstName: "효영",
+      phoneCountryCode: "82",
+      phoneNumber: "01066266048",
+      birthDate: "19891229",
+      errors: [],
+    },
+    {
+      source: "sample.xlsx:Sheet3",
+      email: "cn@example.com",
+      password: "pass123!",
+      lastName: "李",
+      firstName: "小明",
+      phoneCountryCode: "86",
+      phoneNumber: "13800138000",
+      birthDate: "19990203",
+      errors: [],
+    },
+  ]);
+});
+
+test("combines manual input and imported excel accounts", () => {
+  const importedAccounts = parseExcelRows([
+    ["excel@example.com", "excelpass!", "문", "효영", 19891229, "+82 01066266048"],
+  ], "sample.xlsx:Sheet3");
+  const result = validateInputs({
+    noticeLink: "https://weverse.io/evan/notice/37046",
+    proxy: "hici",
+    rawText: sampleText,
+    importedAccounts,
+  });
+
+  assert.equal(result.valid, true);
+  assert.equal(result.accounts.length, 3);
+  assert.equal(result.accounts[2].email, "excel@example.com");
 });
 
 test("writes excel with matching headers and text phone cells", () => {

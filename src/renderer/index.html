@@ -36,6 +36,13 @@
             <h2>账号输入</h2>
             <span id="inputStats">0 行</span>
           </div>
+          <div class="import-box">
+            <input id="excelInput" type="file" accept=".xlsx,.xls,.csv" multiple />
+            <label for="excelInput" class="file-button">导入 Excel</label>
+            <button id="clearExcelBtn" type="button" class="small" disabled>清空导入</button>
+            <span id="excelStats">未导入 Excel</span>
+          </div>
+          <div id="excelFiles" class="file-list"></div>
           <textarea id="accountText" spellcheck="false" placeholder="user001@example.com&#10;password123!&#10;김&#10;민지&#10;20010101&#10;+82 01012345678&#10;&#10;user002@example.com&#10;password456!&#10;李小明&#10;1999/02/03&#10;+86 13800138000"></textarea>
         </div>
 
@@ -50,6 +57,7 @@
               <thead>
                 <tr>
                   <th>#</th>
+                  <th>来源</th>
                   <th>email</th>
                   <th>password</th>
                   <th>lastname</th>
@@ -62,7 +70,7 @@
               </thead>
               <tbody id="previewBody">
                 <tr>
-                  <td colspan="9" class="empty">输入账号后点击解析预览</td>
+                  <td colspan="10" class="empty">输入账号或导入 Excel 后点击解析预览</td>
                 </tr>
               </tbody>
             </table>
